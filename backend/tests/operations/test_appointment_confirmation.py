@@ -31,7 +31,12 @@ def issue(api_client, tenant):
     assert result["includes_confirmation_link"] is True
     assert "%F0%9F%A6%B7" in result["url"]
     assert "%EF%BF%BD" not in result["url"]
-    decoded = parse_qs(urlsplit(result["url"]).query, encoding="utf-8", errors="strict")
+    share_url = urlsplit(result["url"])
+    assert (share_url.scheme, share_url.netloc, share_url.path) == (
+        "https", "api.whatsapp.com", "/send/",
+    )
+    decoded = parse_qs(share_url.query, encoding="utf-8", errors="strict")
+    assert decoded["phone"] == [result["phone"]]
     assert decoded["text"] == [result["message"]]
     assert "\ufffd" not in result["message"]
     link = result["message"].split("Confirma tu asistencia aquí: ")[1].splitlines()[0]

@@ -8,3 +8,5 @@
 - Para una futura publicación, validar `PUBLIC_FRONTEND_URL` con HTTPS, la ruta `/confirmar-cita` y los endpoints bajo `/api/public/appointment-confirmation/` en el dominio de la aplicación. La migración `20261119_0060` es requisito. No registrar cuerpos de estas solicitudes en proxies.
 
 Con citas programadas a la vista, Agenda consulta los cambios cada cinco segundos mientras está visible y tiene el foco, y consulta al volver a esa pestaña. La actualización conserva la fecha, los filtros y los formularios abiertos.
+
+La agenda abre directamente la pantalla de compartir de WhatsApp (app o web) para evitar que la redirección de `wa.me` sustituya el emoji. Los enlaces de confirmación de una demo en `127.0.0.1` solo se prueban en ese mismo equipo; no son enlaces para compartir con pacientes.

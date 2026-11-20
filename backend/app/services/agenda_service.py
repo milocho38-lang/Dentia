@@ -1198,7 +1198,13 @@ def appointment_whatsapp_link(
     )
     session.commit()
     return AppointmentWhatsAppLinkResponse(
-        url=f"https://wa.me/{phone}?text={quote(message, safe='', encoding='utf-8', errors='strict')}",
+        # The wa.me redirect replaces supplementary Unicode characters (e.g. 🦷)
+        # before handing the message to the share page. Start at that page instead,
+        # preserving its device-specific choices for WhatsApp Web or the app.
+        url=(
+            f"https://api.whatsapp.com/send/?phone={phone}"
+            f"&text={quote(message, safe='', encoding='utf-8', errors='strict')}"
+        ),
         phone=phone,
         message=message,
         includes_confirmation_link=has_confirmation_link,
