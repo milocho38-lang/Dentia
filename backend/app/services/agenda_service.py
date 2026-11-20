@@ -1198,7 +1198,7 @@ def appointment_whatsapp_link(
     )
     session.commit()
     return AppointmentWhatsAppLinkResponse(
-        url=f"https://wa.me/{phone}?text={quote(message, safe='')}",
+        url=f"https://wa.me/{phone}?text={quote(message, safe='', encoding='utf-8', errors='strict')}",
         phone=phone,
         message=message,
         includes_confirmation_link=has_confirmation_link,

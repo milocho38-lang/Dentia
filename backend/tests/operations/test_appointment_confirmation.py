@@ -29,7 +29,11 @@ def issue(api_client, tenant):
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["includes_confirmation_link"] is True
-    assert parse_qs(urlsplit(result["url"]).query)["text"] == [result["message"]]
+    assert "%F0%9F%A6%B7" in result["url"]
+    assert "%EF%BF%BD" not in result["url"]
+    decoded = parse_qs(urlsplit(result["url"]).query, encoding="utf-8", errors="strict")
+    assert decoded["text"] == [result["message"]]
+    assert "\ufffd" not in result["message"]
     link = result["message"].split("Confirma tu asistencia aquí: ")[1].splitlines()[0]
     parts = urlsplit(link)
     assert parts.path == "/confirmar-cita"

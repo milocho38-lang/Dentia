@@ -6,3 +6,5 @@
 - El token aleatorio va en el fragmento de la URL y no aparece en la solicitud de la página, sus metadatos ni los registros de acceso por URL. Dentia guarda su hash y no lo incluye en el evento de auditoría. El enlace se debe compartir solo con el destinatario previsto: quien lo tenga puede confirmar esa cita.
 - La página muestra solo día y hora en la zona de la sede, sin datos del paciente, nombre del profesional, motivo ni historia. Abrir la página o consultar sus detalles no confirma nada. Solo el botón envía la confirmación. Las confirmaciones repetidas no crean registros adicionales.
 - Para una futura publicación, validar `PUBLIC_FRONTEND_URL` con HTTPS, la ruta `/confirmar-cita` y los endpoints bajo `/api/public/appointment-confirmation/` en el dominio de la aplicación. La migración `20261119_0060` es requisito. No registrar cuerpos de estas solicitudes en proxies.
+
+Con citas programadas a la vista, Agenda consulta los cambios cada cinco segundos mientras está visible y tiene el foco, y consulta al volver a esa pestaña. La actualización conserva la fecha, los filtros y los formularios abiertos.

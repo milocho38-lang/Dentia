@@ -21,6 +21,7 @@ export async function getAgendaEvents(
   endsAt: string,
   dentistId?: string,
   siteId?: string,
+  signal?: AbortSignal,
 ) {
   const params = new URLSearchParams({
     starts_at: startsAt,
@@ -30,6 +31,7 @@ export async function getAgendaEvents(
   if (siteId) params.set("site_id", siteId);
   const response = await apiRequest<{ items: Appointment[] }>(
     `/api/agenda/events?${params.toString()}`,
+    { signal, cache: "no-store" },
   );
   return response.items;
 }

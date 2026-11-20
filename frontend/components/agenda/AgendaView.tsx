@@ -233,6 +233,7 @@ function conflictFrom(error: unknown) {
 
 export function AgendaView() {
   const calendarRef = useRef<FullCalendar | null>(null);
+  const eventsRequest = useRef<AbortController | null>(null);
   const searchParams = useSearchParams();
   const preselectedPatientId = searchParams.get("patient_id");
   const shouldOpenNewAppointment = searchParams.get("new") === "1";
@@ -260,31 +261,56 @@ export function AgendaView() {
     return selectedSite?.timezone ?? options?.timezone ?? FALLBACK_TIMEZONE;
   }, [options, siteId]);
 
-  const loadEvents = useCallback(async () => {
+  const loadEvents = useCallback(async (quiet = false) => {
     const range = {
       start: visibleRange.start,
       end: visibleRange.end,
     };
     if (!isValidRange(range)) {
-      setError("El rango de consulta no es válido.");
-      setEvents([]);
+      if (!quiet) {
+        setError("El rango de consulta no es válido.");
+        setEvents([]);
+      }
       return;
     }
+    if (quiet && eventsRequest.current) return;
+    eventsRequest.current?.abort();
+    const request = new AbortController();
+    eventsRequest.current = request;
     try {
-      setError(null);
+      if (!quiet) setError(null);
       const items = await getAgendaEvents(
         range.start,
         range.end,
         dentistId || undefined,
         siteId || undefined,
+        request.signal,
       );
+      if (request.signal.aborted) return;
       setEvents(items);
+      setSelected((current) => {
+        // Keep in-progress form fields and the open detail panel mounted.
+        if (!current || current.status !== "Programada") return current;
+        const fresh = items.find((item) => item.id === current.id);
+        if (fresh?.status !== "Confirmada" || fresh.confirmation_method !== "Enlace paciente") {
+          return current;
+        }
+        return {
+          ...current,
+          status: fresh.status,
+          confirmation_method: fresh.confirmation_method,
+          confirmed_at: fresh.confirmed_at,
+        };
+      });
     } catch (loadError) {
+      if (request.signal.aborted || quiet) return;
       setError(
         loadError instanceof ApiError
           ? loadError.detail ?? loadError.message
           : "No fue posible cargar la agenda.",
       );
+    } finally {
+      if (eventsRequest.current === request) eventsRequest.current = null;
     }
   }, [dentistId, siteId, visibleRange.end, visibleRange.start]);
 
@@ -324,8 +350,30 @@ export function AgendaView() {
 
   useEffect(() => {
     if (!options) return;
-    loadEvents();
+    void loadEvents();
+    return () => {
+      eventsRequest.current?.abort();
+      eventsRequest.current = null;
+    };
   }, [loadEvents, options]);
+
+  const hasPendingAppointment = events.some(({ status }) => status === "Programada");
+  useEffect(() => {
+    if (!options || !hasPendingAppointment) return;
+    const refreshVisibleAgenda = () => {
+      if (document.visibilityState === "visible" && document.hasFocus()) {
+        void loadEvents(true);
+      }
+    };
+    const timer = window.setInterval(refreshVisibleAgenda, 5000);
+    window.addEventListener("focus", refreshVisibleAgenda);
+    document.addEventListener("visibilitychange", refreshVisibleAgenda);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshVisibleAgenda);
+      document.removeEventListener("visibilitychange", refreshVisibleAgenda);
+    };
+  }, [hasPendingAppointment, loadEvents, options]);
 
   const calendarEvents = useMemo(
     () =>
