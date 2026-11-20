@@ -30,6 +30,20 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/confirmar-cita",
+        headers: [
+          { key: "Cache-Control", value: "no-store, max-age=0" },
+          { key: "Pragma", value: "no-cache" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          {
+            key: "Content-Security-Policy",
+            value: consentPortalCsp,
+          },
+        ],
+      },
     ];
   },
   async rewrites() {

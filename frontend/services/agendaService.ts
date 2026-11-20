@@ -68,7 +68,7 @@ export function confirmAppointment(appointmentId: string, method: string) {
 }
 
 export function generateAppointmentWhatsApp(appointmentId: string) {
-  return apiRequest<{ url: string; phone: string; message: string }>(
+  return apiRequest<{ url: string; phone: string; message: string; includes_confirmation_link: boolean }>(
     `/api/appointments/${appointmentId}/whatsapp-link`,
     { method: "POST" },
   );

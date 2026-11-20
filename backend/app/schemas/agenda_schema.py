@@ -207,6 +207,7 @@ class AppointmentWhatsAppLinkResponse(BaseModel):
     url: str
     phone: str
     message: str
+    includes_confirmation_link: bool = False
 
 
 class AppointmentClinicalTreatmentResponse(BaseModel):
@@ -269,3 +270,13 @@ class ClinicalCareCompletionResponse(BaseModel):
     followup: ClinicalCareActionResult | None = None
     control_appointment: ClinicalCareActionResult | None = None
     partial_failure: bool = False
+
+
+class PublicAppointmentConfirmationRequest(BaseModel):
+    token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+
+
+class PublicAppointmentConfirmationResponse(BaseModel):
+    confirmed: bool
+    date: str
+    time: str

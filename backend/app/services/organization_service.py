@@ -594,6 +594,7 @@ def _dentist_site_response(
         document_number=dentist.document_number,
         specialty=dentist.specialty,
         professional_license=dentist.professional_license,
+        reminder_title=dentist.reminder_title,
         has_professional_signature=bool(dentist.signature_path),
         site_ids=sorted(assigned_ids, key=str),
         sites=[
@@ -1149,10 +1150,11 @@ def update_dentist_professional_profile(
     )
     if dentist is None:
         raise OrganizationError("Odontólogo no encontrado.", 404)
-    fields = ("name", "document_type", "document_number", "specialty", "professional_license")
+    fields = ("name", "document_type", "document_number", "specialty", "professional_license", "reminder_title")
     before = {field: getattr(dentist, field) for field in fields}
     for field, value in payload.model_dump().items():
-        setattr(dentist, field, value)
+        if field != "reminder_title" or field in payload.model_fields_set:
+            setattr(dentist, field, value)
     after = {field: getattr(dentist, field) for field in fields}
     changes = {
         field: {"before": before[field], "after": after[field]}

@@ -40,6 +40,7 @@ export function DentistSiteManagementPage() {
         document_number: dentist.document_number,
         specialty: dentist.specialty,
         professional_license: dentist.professional_license,
+        reminder_title: dentist.reminder_title ?? null,
       }])));
     } catch {
       setError("No fue posible cargar los odontólogos.");
@@ -62,6 +63,7 @@ export function DentistSiteManagementPage() {
           document_number: dentist.document_number,
           specialty: dentist.specialty,
           professional_license: dentist.professional_license,
+          reminder_title: dentist.reminder_title ?? null,
         }),
         [field]: field === "name" ? value : value || null,
       },
@@ -85,6 +87,7 @@ export function DentistSiteManagementPage() {
         document_number: updated.document_number,
         specialty: updated.specialty,
         professional_license: updated.professional_license,
+        reminder_title: updated.reminder_title ?? null,
       } }));
       setMessage("Identidad profesional actualizada.");
     } catch {
@@ -255,6 +258,28 @@ export function DentistSiteManagementPage() {
                         <option value="RUT">RUT</option>
                         <option value="DNI">Documento nacional de identidad</option>
                         <option value="OTRO">Otro documento</option>
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
+                      Tratamiento en recordatorios
+                      <select
+                        className="rounded-md border border-slate-300 bg-white px-3 py-2"
+                        disabled={!canEdit}
+                        value={profiles[dentist.id]?.reminder_title ?? ""}
+                        onChange={(event) => {
+                          const title = event.target.value;
+                          setProfiles((current) => ({
+                            ...current,
+                            [dentist.id]: {
+                              ...current[dentist.id],
+                              reminder_title: title === "Dr." || title === "Dra." ? title : null,
+                            },
+                          }));
+                        }}
+                      >
+                        <option value="">Sin título</option>
+                        <option value="Dr.">Dr.</option>
+                        <option value="Dra.">Dra.</option>
                       </select>
                     </label>
                     {(["document_number", "specialty", "professional_license"] as const).map((field) => (

@@ -240,6 +240,7 @@ class Dentist(UUIDPrimaryKeyMixin, TimestampMixin, ActiveMixin, Base):
     professional_license: Mapped[str | None] = mapped_column(
         "registro_profesional", String(100), nullable=True
     )
+    reminder_title: Mapped[str | None] = mapped_column(String(4), nullable=True)
     signature_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     signature_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(
@@ -432,6 +433,12 @@ class Appointment(UUIDPrimaryKeyMixin, TimestampMixin, ActiveMixin, Base):
     )
     overbook_reason: Mapped[str | None] = mapped_column(
         "justificacion_sobrecupo", String(300), nullable=True
+    )
+    confirmation_token_hash: Mapped[str | None] = mapped_column(
+        String(64), unique=True, nullable=True
+    )
+    confirmation_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     confirmation_method: Mapped[str | None] = mapped_column(
         "medio_confirmacion", String(20), nullable=True

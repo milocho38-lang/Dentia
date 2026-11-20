@@ -73,6 +73,12 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def safe_public_consent_validation_error(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith("/api/public/appointment-confirmation/"):
+            return JSONResponse(
+                status_code=422,
+                headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+                content={"detail": "Este enlace ya no está disponible."},
+            )
         if request.method == "POST" and request.url.path == "/api/public/demo-requests":
             return JSONResponse(
                 status_code=422,

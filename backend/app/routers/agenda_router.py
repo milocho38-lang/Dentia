@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.core.auth_dependencies import get_request_metadata, require_permission
@@ -19,6 +19,8 @@ from app.schemas.agenda_schema import (
     AppointmentTimeAdjustRequest,
     AppointmentUpdateRequest,
     AppointmentWhatsAppLinkResponse,
+    PublicAppointmentConfirmationRequest,
+    PublicAppointmentConfirmationResponse,
     ClinicalCareCompletionRequest,
     ClinicalCareCompletionResponse,
 )
@@ -33,6 +35,7 @@ from app.services.agenda_service import (
     get_appointment_clinical_context,
     get_events,
     get_options,
+    public_appointment_confirmation,
     reschedule_appointment,
     update_appointment,
 )
@@ -307,3 +310,33 @@ def reschedule_appointment_endpoint(
         )
     except AgendaError as exc:
         raise handle_agenda_error(exc)
+
+
+def _patient_confirmation_response(
+    session: Session, token: str, response: Response, *, confirm: bool
+) -> PublicAppointmentConfirmationResponse:
+    headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    try:
+        result = public_appointment_confirmation(session, token, confirm=confirm)
+    except AgendaError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc), headers=headers) from exc
+    response.headers.update(headers)
+    return result
+
+
+@router.post("/api/public/appointment-confirmation/details", response_model=PublicAppointmentConfirmationResponse)
+def public_confirmation_details_endpoint(
+    payload: PublicAppointmentConfirmationRequest,
+    response: Response,
+    session: Annotated[Session, Depends(get_db)],
+) -> PublicAppointmentConfirmationResponse:
+    return _patient_confirmation_response(session, payload.token, response, confirm=False)
+
+
+@router.post("/api/public/appointment-confirmation/confirm", response_model=PublicAppointmentConfirmationResponse)
+def public_confirmation_submit_endpoint(
+    payload: PublicAppointmentConfirmationRequest,
+    response: Response,
+    session: Annotated[Session, Depends(get_db)],
+) -> PublicAppointmentConfirmationResponse:
+    return _patient_confirmation_response(session, payload.token, response, confirm=True)

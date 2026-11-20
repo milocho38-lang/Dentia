@@ -120,6 +120,7 @@ export interface DentistSiteManagement {
   document_number: string | null;
   specialty: string | null;
   professional_license: string | null;
+  reminder_title: "Dr." | "Dra." | null;
   has_professional_signature: boolean;
   site_ids: string[];
   sites: DentistSiteOption[];
@@ -131,6 +132,7 @@ export interface DentistProfessionalProfileInput {
   document_number: string | null;
   specialty: string | null;
   professional_license: string | null;
+  reminder_title: "Dr." | "Dra." | null;
 }
 
 export interface SiteImpact {

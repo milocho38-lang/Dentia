@@ -1,4 +1,6 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+from secrets import token_urlsafe
 from urllib.parse import quote
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -6,6 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.agenda import (
     Appointment,
     AppointmentHistory,
@@ -38,6 +41,7 @@ from app.schemas.agenda_schema import (
     AppointmentTypeOptionResponse,
     AppointmentUpdateRequest,
     AppointmentWhatsAppLinkResponse,
+    PublicAppointmentConfirmationResponse,
     ClinicalCareActionResult,
     ClinicalCareCompletionRequest,
     ClinicalCareCompletionResponse,
@@ -1115,6 +1119,8 @@ def confirm_appointment(
     )[0]
     if appointment.status not in {"Programada", "Confirmada"}:
         raise AgendaError("Esta cita no puede confirmarse.", 409)
+    if appointment.status == "Confirmada" and appointment.confirmation_method == "Enlace paciente":
+        return _to_response(session, _appointment_row(session, context, appointment.id))
     previous = appointment.status
     appointment.status = "Confirmada"
     appointment.confirmation_method = method
@@ -1147,7 +1153,7 @@ def appointment_whatsapp_link(
     appointment_id: UUID,
     metadata: RequestMetadata,
 ) -> AppointmentWhatsAppLinkResponse:
-    row = _appointment_row(session, context, appointment_id)
+    row = _appointment_row(session, context, appointment_id, lock=True)
     appointment, patient, dentist, site, _appointment_type, company = row
     phone = _normalize_phone(_patient_contact_mobile(session, patient))
     if len(phone) < 10:
@@ -1157,27 +1163,110 @@ def appointment_whatsapp_link(
         appointment.starts_at,
         timezone_name,
     )
-    patient_name = f"{patient.first_names} {patient.last_names}".strip()
+    patient_name = patient.first_names.strip()
+    dentist_name = dentist.name.strip()
+    # Some older profiles included a title in the name itself; the configured
+    # reminder setting is authoritative without changing their saved name.
+    first_word, _, remainder = dentist_name.partition(" ")
+    if first_word.lower() in {"dr.", "dra.", "doctor", "doctora"} and remainder.strip():
+        dentist_name = remainder.strip()
+    titled_dentist = {
+        "Dr.": f"el Dr. {dentist_name}",
+        "Dra.": f"la Dra. {dentist_name}",
+    }.get(dentist.reminder_title, dentist_name)
     message = (
-        f"Hola, {patient_name}. ¿Nos confirmas tu asistencia a la cita "
-        f"odontológica con {dentist.name} en {site.name}, ubicada en "
-        f"{site.address}, el {date_text} a las {time_text}?"
+        f"¡Hola, {patient_name}! 🦷 Te saludamos de {company.name}. "
+        f"Te esperamos el {date_text} a las {time_text} para tu cita "
+        f"con {titled_dentist} en {site.name}, {site.address}."
     )
+    now = datetime.now(timezone.utc)
+    has_confirmation_link = appointment.status == "Programada" and appointment.starts_at > now
+    if has_confirmation_link:
+        token = token_urlsafe(32)
+        appointment.confirmation_token_hash = sha256(token.encode("ascii")).hexdigest()
+        appointment.confirmation_expires_at = min(appointment.starts_at, now + timedelta(days=7))
+        link = f"{settings.public_frontend_url.rstrip('/')}/confirmar-cita#{token}"
+        message += f"\n\nConfirma tu asistencia aquí: {link}"
+    message += "\n\nSi necesitas cambiar la cita, escríbenos por este WhatsApp y con gusto te ayudamos. ¡Nos vemos pronto!"
     _audit(
         session,
         context,
         metadata,
         appointment_id=appointment.id,
         action="APPOINTMENT_WHATSAPP_LINK_GENERATED",
-        detail={"phone": phone, "message": message},
+        detail={"includes_confirmation_link": has_confirmation_link},
     )
     session.commit()
     return AppointmentWhatsAppLinkResponse(
-        url=f"https://wa.me/{phone}?text={quote(message)}",
+        url=f"https://wa.me/{phone}?text={quote(message, safe='')}",
         phone=phone,
         message=message,
+        includes_confirmation_link=has_confirmation_link,
     )
 
+
+
+def public_appointment_confirmation(
+    session: Session, token: str, *, confirm: bool
+) -> PublicAppointmentConfirmationResponse:
+    statement = (
+        select(Appointment, Site, Company)
+        .join(Company, Company.id == Appointment.company_id)
+        .join(Site, (Site.id == Appointment.site_id) & (Site.company_id == Appointment.company_id))
+        .where(
+            Appointment.confirmation_token_hash == sha256(token.encode("ascii")).hexdigest(),
+            Appointment.is_active.is_(True),
+            Company.is_active.is_(True),
+            Company.status == "Activa",
+            Site.is_active.is_(True),
+        )
+    )
+    if confirm:
+        statement = statement.with_for_update(of=Appointment)
+    row = session.execute(statement).one_or_none()
+    now = datetime.now(timezone.utc)
+    if row is None:
+        raise AgendaError("Este enlace ya no está disponible.", 404)
+    appointment, site, company = row
+    if (
+        appointment.status not in ACTIVE_CONFLICT_STATES
+        or not appointment.confirmation_expires_at
+        or appointment.confirmation_expires_at <= now
+        or appointment.starts_at <= now
+    ):
+        raise AgendaError("Este enlace ya no está disponible.", 404)
+    date_text, time_text = _format_local_appointment(
+        appointment.starts_at, _effective_timezone(company, site)
+    )
+    if confirm and appointment.status == "Programada":
+        appointment.status = "Confirmada"
+        appointment.confirmation_method = "Enlace paciente"
+        appointment.confirmed_at = now
+        appointment.confirmed_by = None
+        session.add(
+            AppointmentHistory(
+                company_id=appointment.company_id,
+                appointment_id=appointment.id,
+                previous_status="Programada",
+                new_status="Confirmada",
+                reason="Confirmación por enlace del paciente",
+            )
+        )
+        session.add(
+            AuditEvent(
+                company_id=appointment.company_id,
+                entity="appointment",
+                entity_id=appointment.id,
+                action="APPOINTMENT_CONFIRMED",
+                result="SUCCESS",
+                detail={"method": "Enlace paciente"},
+            )
+        )
+        session.commit()
+        return PublicAppointmentConfirmationResponse(confirmed=True, date=date_text, time=time_text)
+    return PublicAppointmentConfirmationResponse(
+        confirmed=appointment.status == "Confirmada", date=date_text, time=time_text
+    )
 
 def cancel_appointment(
     session: Session,
@@ -1193,6 +1282,8 @@ def cancel_appointment(
         raise AgendaError("Esta cita no puede cancelarse.", 409)
     previous = appointment.status
     appointment.status = "Cancelada"
+    appointment.confirmation_token_hash = None
+    appointment.confirmation_expires_at = None
     from app.services.followup_service import sync_cancelled_appointment
     sync_cancelled_appointment(session, appointment.id)
     appointment.updated_by = context.user.id
@@ -1265,6 +1356,8 @@ def reschedule_appointment(
     session.flush()
     previous = old.status
     old.status = "Reprogramada"
+    old.confirmation_token_hash = None
+    old.confirmation_expires_at = None
     from app.services.followup_service import sync_rescheduled_appointment
     sync_rescheduled_appointment(session, old.id, new.id)
     old.updated_by = context.user.id
@@ -1337,6 +1430,8 @@ def adjust_appointment_time(
         "ends_at": appointment.ends_at.isoformat(),
         "status": appointment.status,
     }
+    appointment.confirmation_token_hash = None
+    appointment.confirmation_expires_at = None
     appointment.site_id = payload.site_id
     appointment.dentist_id = payload.dentist_id
     appointment.starts_at = payload.starts_at

@@ -1695,7 +1695,9 @@ function AppointmentDetail({
       const response = await generateAppointmentWhatsApp(appointment.id);
       window.open(response.url, "_blank", "noopener,noreferrer");
       setInfo(
-        "Enlace de WhatsApp generado. La cita conserva su estado hasta que confirmes manualmente en Dentia.",
+        response.includes_confirmation_link
+          ? "Mensaje preparado en WhatsApp. Dentia confirmará la cita cuando el paciente pulse el botón del enlace."
+          : "Mensaje preparado en WhatsApp. Esta cita no incluye un enlace de confirmación.",
       );
     } catch (caught) {
       setError(
@@ -1729,7 +1731,9 @@ function AppointmentDetail({
               {appointment.patient_name}
             </h3>
             <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${statusClasses(appointment.status)}`}>
-              {appointment.status}
+              {appointment.confirmation_method === "Enlace paciente" && appointment.status === "Confirmada"
+                ? "Confirmada por el paciente"
+                : appointment.status}
             </span>
             {appointment.is_overbook && (
               <span className="rounded-full bg-orange-100 px-2.5 py-1 text-xs font-extrabold text-orange-800">

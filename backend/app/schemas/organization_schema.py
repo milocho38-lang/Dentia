@@ -1,3 +1,4 @@
+from typing import Literal
 from datetime import datetime
 import re
 from uuid import UUID
@@ -338,6 +339,7 @@ class DentistSiteManagementResponse(BaseModel):
     document_number: str | None
     specialty: str | None
     professional_license: str | None
+    reminder_title: Literal["Dr.", "Dra."] | None = None
     has_professional_signature: bool
     site_ids: list[UUID]
     sites: list[DentistSiteOptionResponse]
@@ -359,6 +361,8 @@ class DentistProfessionalProfileUpdateRequest(BaseModel):
     document_number: str | None = Field(default=None, max_length=80)
     specialty: str | None = Field(default=None, max_length=150)
     professional_license: str | None = Field(default=None, max_length=100)
+
+    reminder_title: Literal["Dr.", "Dra."] | None = None
 
     @field_validator("document_type", "document_number", "specialty", "professional_license")
     @classmethod

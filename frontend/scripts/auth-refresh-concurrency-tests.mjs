@@ -19,6 +19,7 @@ assert.equal(
   false,
   "the redirect-only root must not rotate a refresh token before navigation",
 );
+assert.equal(shouldBootstrapAuth("/confirmar-cita"), false);
 assert.equal(shouldBootstrapAuth("/dashboard"), true);
 assert.equal(shouldBootstrapAuth("/login"), true);
 

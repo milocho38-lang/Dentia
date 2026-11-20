@@ -86,6 +86,8 @@ PUBLIC_ROUTES = {
     ("POST", "/api/public/consents/{token}/acceptance"),
     ("GET", "/api/public/consents/final-documents/{download_token}"),
     ("POST", "/api/public/demo-requests"),
+    ("POST", "/api/public/appointment-confirmation/details"),
+    ("POST", "/api/public/appointment-confirmation/confirm"),
 }
 
 AUTHENTICATED_ONLY_ROUTES = {
@@ -102,6 +104,8 @@ def _module_for(path: str) -> str:
         return "health"
     if path.startswith("/api/auth"):
         return "auth"
+    if path.startswith("/api/public/appointment-confirmation"):
+        return "agenda_public"
     if path.startswith("/api/public/consents"):
         return "consent_access_public"
     if path.startswith("/api/public/demo-requests"):
@@ -238,6 +242,8 @@ def _status_and_coverage(method: str, path: str, category: RouteCategory, risk: 
             "backend/tests/treatments/test_odontogram_readiness_security.py::test_odontogram_readiness_is_authenticated_tenant_and_site_scoped",
             "Autenticación, permiso, aislamiento por empresa y sede, y respuesta mínima cubiertos con PostgreSQL real.",
         )
+    if path.startswith("/api/public/appointment-confirmation"):
+        return TestStatus.DB_BACKED, "backend/tests/operations/test_appointment_confirmation.py", "Token opaco, vencimiento, aislamiento, confirmación explícita y concurrencia en PostgreSQL."
     if path.startswith("/api/public/demo-requests"):
         return TestStatus.DB_BACKED, "backend/tests/administration/test_demo_requests.py", "Validación, consentimiento, anti-spam, deduplicación y persistencia cubiertos con PostgreSQL real."
     if path.startswith("/api/public/consents"):

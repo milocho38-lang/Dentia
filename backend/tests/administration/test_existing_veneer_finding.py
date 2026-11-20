@@ -19,6 +19,12 @@ def test_existing_veneer_migration_catalog_and_clinical_flow(
     db_session.close()
     command.downgrade(_config(), PREVIOUS_REVISION)
     command.upgrade(_config(), VENEER_REVISION)
+    with db_session.get_bind().connect() as connection:
+        assert connection.execute(
+            text("SELECT count(*) FROM odontograma_catalogo WHERE empresa_id IS NULL AND codigo = 'FIND_VENEER'")
+        ).scalar_one() == 1
+    # The clinical API uses current models; validate it on the current schema.
+    command.upgrade(_config(), "head")
 
     tenant = security_world.tenant_a
     token = tenant.dentist_admin.token
