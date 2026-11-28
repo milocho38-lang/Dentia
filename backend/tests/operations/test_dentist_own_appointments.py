@@ -115,7 +115,31 @@ def test_dentist_schedules_own_appointment_without_gaining_admin_permissions(
     })
     assert office.status_code == 201, office.text
 
+    times = {
+        "starts_at": starts.isoformat(), "ends_at": (starts + timedelta(hours=3)).isoformat(),
+    }
+
+    def events(token, **filters):
+        result = api_client.get("/api/agenda/events", token=token, params={**times, **filters})
+        assert result.status_code == 200, result.text
+        return {item["id"] for item in result.json()["items"]}
+
+    own = {str(appointment_id), str(overbook_id)}
+    coworker = office.json()["id"]
+    assert options["own_agenda_only"] is True
+    assert events(actor.token) == own
+    assert events(actor.token, dentist_id=str(clinic.dentist_profile.id)) == set()
+    assert events(actor.token, dentist_id=str(linked.id)) == own
+    for wide_actor in (clinic.secretary, clinic.admin, clinic.dentist_admin):
+        wide_options = api_client.get("/api/agenda/options", token=wide_actor.token).json()
+        assert wide_options["own_agenda_only"] is False
+        assert events(wide_actor.token) == own | {coworker}
+    assert api_client.get(f"{path}/{coworker}/clinical-context", token=actor.token).status_code == 404
+    assert api_client.get(f"{path}/{appointment_id}/clinical-context", token=actor.token).status_code == 200
+    assert api_client.get(f"/api/patients/{second_id}", token=actor.token).status_code == 200
+
     linked.is_active = False
     db_session.commit()
     assert api_client.get("/api/agenda/options", token=actor.token).json()["own_dentist_id"] is None
     assert post().status_code != 201
+    assert events(actor.token) == set()

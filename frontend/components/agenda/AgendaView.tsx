@@ -326,7 +326,9 @@ export function AgendaView() {
       .then(([loaded, patient]) => {
         setOptions(loaded);
         setSiteId(loaded.active_site_id ?? "");
-        if (loaded.dentists.length === 1) {
+        if (loaded.own_agenda_only) {
+          setDentistId("");
+        } else if (loaded.dentists.length === 1) {
           setDentistId(loaded.dentists[0].id);
         }
         if (patient) {
@@ -694,23 +696,34 @@ export function AgendaView() {
               className="min-h-11 w-full rounded-xl border border-slate-300 px-3"
             />
           </label>
-          <label>
-            <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-500">
-              Odontólogo
-            </span>
-            <select
-              value={dentistId}
-              onChange={(event) => setDentistId(event.target.value)}
-              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3"
-            >
-              <option value="">Todos</option>
-              {options?.dentists.map((dentist) => (
-                <option key={dentist.id} value={dentist.id}>
-                  {dentist.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {options?.own_agenda_only ? (
+            <div>
+              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-500">
+                Odontólogo
+              </span>
+              <p className="min-h-11 rounded-xl bg-slate-100 px-3 py-2.5 text-slate-800">
+                {options.dentists.find((item) => item.id === options.own_dentist_id)?.name ?? "Mi agenda"}
+              </p>
+            </div>
+          ) : (
+            <label>
+              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-500">
+                Odontólogo
+              </span>
+              <select
+                value={dentistId}
+                onChange={(event) => setDentistId(event.target.value)}
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3"
+              >
+                <option value="">Todos</option>
+                {options?.dentists.map((dentist) => (
+                  <option key={dentist.id} value={dentist.id}>
+                    {dentist.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-500">
               Sede

@@ -197,6 +197,21 @@ def _require_dentist_site(
     return dentist
 
 
+def _agenda_is_own_only(context: AuthContext) -> bool:
+    return not {"SECRETARY", "ADMINISTRATOR", "DENTIST_ADMIN"}.intersection(
+        context.roles
+    )
+
+
+def _agenda_owner_filters(context: AuthContext):
+    return (
+        Dentist.company_id == context.user.company_id,
+        Dentist.user_id == context.user.id,
+        Dentist.is_active.is_(True),
+        Dentist.status == "Activo",
+    )
+
+
 def _appointment_row(
     session: Session,
     context: AuthContext,
@@ -220,6 +235,8 @@ def _appointment_row(
             Appointment.is_active.is_(True),
         )
     )
+    if _agenda_is_own_only(context):
+        statement = statement.where(*_agenda_owner_filters(context))
     if lock:
         statement = statement.with_for_update(of=Appointment)
     row = session.execute(statement).one_or_none()
@@ -957,6 +974,7 @@ def get_options(
         timezone=_effective_timezone(company, active_site),
         active_site_id=context.auth_session.active_site_id,
         own_dentist_id=own_dentist_id,
+        own_agenda_only=_agenda_is_own_only(context),
         dentists=list(dentists_by_id.values()),
         sites=[
             SiteOptionResponse(
@@ -1000,6 +1018,8 @@ def get_events(
         Appointment.starts_at < ends_at,
         Appointment.ends_at > starts_at,
     ]
+    if _agenda_is_own_only(context):
+        filters.extend(_agenda_owner_filters(context))
     if dentist_id:
         filters.append(Appointment.dentist_id == dentist_id)
     rows = session.execute(

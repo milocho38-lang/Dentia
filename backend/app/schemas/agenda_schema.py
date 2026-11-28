@@ -30,6 +30,7 @@ class AgendaOptionsResponse(BaseModel):
     timezone: str = "America/Bogota"
     active_site_id: UUID | None = None
     own_dentist_id: UUID | None = None
+    own_agenda_only: bool
     dentists: list[DentistOptionResponse]
     sites: list[SiteOptionResponse]
     appointment_types: list[AppointmentTypeOptionResponse]

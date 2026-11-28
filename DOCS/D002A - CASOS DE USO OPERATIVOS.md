@@ -39,6 +39,8 @@ Paciente creado y disponible para programación de citas.
 * Odontólogo Administrador
 * Odontólogo, únicamente para su propia agenda.
 
+En Agenda, el odontólogo no administrador ve y abre solo sus propias citas en sedes autorizadas. Secretaría, Administrador y Odontólogo Administrador conservan la agenda compartida dentro de sus sedes autorizadas. Esto no modifica el listado general ni el expediente de Pacientes.
+
 El odontólogo puede iniciar la programación desde Agenda o desde la ficha del paciente. Dentia selecciona su perfil vinculado y ofrece solo las sedes activas autorizadas a las que pertenece.
 
 ## Flujo Principal
