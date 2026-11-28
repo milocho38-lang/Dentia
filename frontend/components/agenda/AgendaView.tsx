@@ -246,6 +246,10 @@ export function AgendaView() {
   );
   const [options, setOptions] = useState<AgendaOptions | null>(null);
   const [events, setEvents] = useState<Appointment[]>([]);
+  const canCreateAny = hasPermission("appointments.create");
+  const canCreateOwn = !canCreateAny && hasPermission("appointments.create_own");
+  const ownDentistId = canCreateOwn ? options?.own_dentist_id ?? "" : "";
+  const canCreate = canCreateAny || Boolean(ownDentistId);
   const [dentistId, setDentistId] = useState("");
   const [siteId, setSiteId] = useState("");
   const [compactDay, setCompactDay] = useState(false);
@@ -333,7 +337,7 @@ export function AgendaView() {
             document: patient.document,
             mobile: patient.mobile,
           });
-          if (shouldOpenNewAppointment) {
+          if (shouldOpenNewAppointment && patient.status === "Activo") {
             setNewOpen(true);
           }
         }
@@ -404,7 +408,7 @@ export function AgendaView() {
   const isCompactDayVisible = calendarView === "timeGridDay" && compactDay;
 
   function openAtTime(arg: DateClickArg) {
-    if (!hasPermission("appointments.create")) return;
+    if (!canCreate) return;
     const selected = dateTimeFieldsFromCalendar(arg.dateStr);
     setDate(selected.date);
     setNewStartTime(selected.time);
@@ -577,7 +581,7 @@ export function AgendaView() {
             Horario en {activeTimeZone} · intervalos de 15 minutos
           </p>
         </div>
-        {hasPermission("appointments.create") && (
+        {canCreate && (
           <button
             type="button"
             onClick={() => setNewOpen(true)}
@@ -587,6 +591,10 @@ export function AgendaView() {
           </button>
         )}
       </header>
+
+      {canCreateOwn && options && !ownDentistId && (
+        <Alert tone="warning">Para agendar tus citas, tu usuario debe estar vinculado a un odontólogo activo en una sede autorizada.</Alert>
+      )}
 
       {error && <Alert tone="error">{error}</Alert>}
 
@@ -731,7 +739,7 @@ export function AgendaView() {
           <CompactDayList
             appointments={compactDayAppointments}
             showSite={siteId === ""}
-            canCreate={hasPermission("appointments.create")}
+            canCreate={canCreate}
             onCreate={() => setNewOpen(true)}
             onSelect={setSelected}
           />
@@ -756,7 +764,7 @@ export function AgendaView() {
                 editable={hasPermission("appointments.update")}
                 eventStartEditable={hasPermission("appointments.update")}
                 eventDurationEditable={false}
-                selectable={hasPermission("appointments.create")}
+                selectable={canCreate}
                 events={calendarEvents}
                 dateClick={openAtTime}
                 eventClick={(arg: EventClickArg) =>
@@ -773,16 +781,17 @@ export function AgendaView() {
         )}
       </section>
 
-      {options && (
+      {options && canCreate && (
         <AppointmentForm
           open={newOpen}
           date={date}
           initialTime={newStartTime}
           options={options}
-          defaultDentistId={dentistId}
+          defaultDentistId={ownDentistId || dentistId}
+          ownDentistId={ownDentistId}
           defaultSiteId={siteId}
           preselectedPatient={preselectedPatient}
-          canOverbook={hasPermission("appointments.overbook")}
+          canOverbook={canCreateAny && hasPermission("appointments.overbook")}
           timeZone={activeTimeZone}
           onClose={() => setNewOpen(false)}
           onCreated={async () => {
@@ -956,6 +965,7 @@ function AppointmentForm({
   initialTime,
   options,
   defaultDentistId,
+  ownDentistId,
   defaultSiteId,
   preselectedPatient,
   canOverbook,
@@ -968,6 +978,7 @@ function AppointmentForm({
   initialTime: string;
   options: AgendaOptions;
   defaultDentistId: string;
+  ownDentistId: string;
   defaultSiteId: string;
   preselectedPatient: PatientOption | null;
   canOverbook: boolean;
@@ -1006,6 +1017,10 @@ function AppointmentForm({
   const [overbookReason, setOverbookReason] = useState("");
   const [quickPatient, setQuickPatient] = useState(false);
   const { appointmentDate, time, typeId, duration } = schedule;
+  const ownDentist = options.dentists.find((item) => item.id === ownDentistId);
+  const formSites = ownDentistId
+    ? options.sites.filter((site) => ownDentist?.site_ids.includes(site.id))
+    : options.sites;
 
   useEffect(() => {
     if (!open) {
@@ -1026,7 +1041,13 @@ function AppointmentForm({
     setConflict(null);
     setOverbookReason("");
     setDentistId(defaultDentistId || options.dentists[0]?.id || "");
-    setSiteId(defaultSiteId || options.sites[0]?.id || "");
+    const eligibleSites = ownDentistId
+      ? options.sites.filter((site) =>
+          options.dentists.find((item) => item.id === ownDentistId)?.site_ids.includes(site.id),
+        )
+      : options.sites;
+    setSiteId(eligibleSites.some((site) => site.id === defaultSiteId)
+      ? defaultSiteId : eligibleSites[0]?.id ?? "");
     if (preselectedPatient) {
       setPatientId(preselectedPatient.id);
       setPatientSearch(preselectedPatient.full_name);
@@ -1039,6 +1060,7 @@ function AppointmentForm({
     initialTime,
     open,
     options,
+    ownDentistId,
     preselectedPatient,
   ]);
 
@@ -1073,7 +1095,7 @@ function AppointmentForm({
   async function save(isOverbook = false) {
     setError(null);
     setConflict(null);
-    if (!patientId || !dentistId || !siteId || !typeId || !reason.trim()) {
+    if (!patientId || !(ownDentistId || dentistId) || !siteId || !typeId || !reason.trim()) {
       setError("Completa paciente, odontólogo, sede, tipo y motivo.");
       return;
     }
@@ -1081,7 +1103,7 @@ function AppointmentForm({
     try {
       await createAppointment({
         patient_id: patientId,
-        dentist_id: dentistId,
+        dentist_id: ownDentistId || dentistId,
         site_id: siteId,
         appointment_type_id: typeId,
         starts_at: zonedDateTimeToIso(
@@ -1208,7 +1230,12 @@ function AppointmentForm({
         )}
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <FieldSelect
+          {ownDentistId ? (
+            <div>
+              <span className="mb-2 block text-sm font-bold text-slate-700">Odontólogo</span>
+              <p className="rounded-xl bg-slate-100 px-3 py-3">{ownDentist?.name}</p>
+            </div>
+          ) : <FieldSelect
             label="Odontólogo"
             value={dentistId}
             onChange={(value) => {
@@ -1218,7 +1245,7 @@ function AppointmentForm({
               value: item.id,
               label: item.name,
             }))}
-          />
+          />}
           <FieldSelect
             label="Sede"
             value={siteId}
@@ -1227,11 +1254,11 @@ function AppointmentForm({
               const dentist = options.dentists.find(
                 (item) => item.id === dentistId,
               );
-              if (dentist && !dentist.site_ids.includes(value)) {
+              if (!ownDentistId && dentist && !dentist.site_ids.includes(value)) {
                 setDentistId("");
               }
             }}
-            options={options.sites.map((item) => ({
+            options={formSites.map((item) => ({
               value: item.id,
               label: `${item.name} · ${item.address}`,
             }))}

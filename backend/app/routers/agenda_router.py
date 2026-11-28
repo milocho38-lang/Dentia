@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
-from app.core.auth_dependencies import get_request_metadata, require_permission
+from app.core.auth_dependencies import get_request_metadata, require_any_permission, require_permission
 from app.database.session import get_db
 from app.schemas.agenda_schema import (
     AgendaEventsResponse,
@@ -176,7 +176,7 @@ def create_appointment_endpoint(
     request: Request,
     session: Annotated[Session, Depends(get_db)],
     context: Annotated[
-        AuthContext, Depends(require_permission("appointments.create"))
+        AuthContext, Depends(require_any_permission("appointments.create", "appointments.create_own"))
     ],
 ) -> AppointmentResponse:
     try:

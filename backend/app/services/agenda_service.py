@@ -423,6 +423,7 @@ def _validate_conflicts(
     is_overbook: bool,
     appointment_type: AppointmentType,
     exclude_id: UUID | None = None,
+    disclose_conflict_details: bool = True,
 ) -> None:
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
@@ -441,7 +442,7 @@ def _validate_conflicts(
         raise AgendaError(
             "El paciente ya tiene una cita en ese horario.",
             409,
-            conflicts=_load_responses(session, patient_ids),
+            conflicts=_load_responses(session, patient_ids) if disclose_conflict_details else [],
         )
     if dentist_ids:
         can_overbook = (
@@ -452,14 +453,14 @@ def _validate_conflicts(
             raise AgendaError(
                 "El odontólogo ya tiene una cita en ese horario.",
                 409,
-                conflicts=_load_responses(session, dentist_ids),
+                conflicts=_load_responses(session, dentist_ids) if disclose_conflict_details else [],
                 can_overbook=can_overbook,
             )
         if not can_overbook:
             raise AgendaError(
                 "No tienes permiso para crear sobrecupos.",
                 403,
-                conflicts=_load_responses(session, dentist_ids),
+                conflicts=_load_responses(session, dentist_ids) if disclose_conflict_details else [],
             )
     elif is_overbook:
         raise AgendaError(
@@ -911,6 +912,7 @@ def get_options(
             .order_by(Site.name)
         )
     )
+    active_site_ids = {site.id for site in sites}
     dentist_rows = session.execute(
         select(Dentist, DentistSite.site_id)
         .join(DentistSite, DentistSite.dentist_id == Dentist.id)
@@ -918,13 +920,16 @@ def get_options(
             Dentist.company_id == context.user.company_id,
             Dentist.is_active.is_(True),
             Dentist.status == "Activo",
-            DentistSite.site_id.in_(site_ids),
+            DentistSite.site_id.in_(active_site_ids),
             DentistSite.is_active.is_(True),
         )
         .order_by(Dentist.name)
     )
     dentists_by_id: dict[UUID, DentistOptionResponse] = {}
+    own_dentist_id: UUID | None = None
     for dentist, site_id in dentist_rows:
+        if dentist.user_id == context.user.id and "appointments.create_own" in context.permissions:
+            own_dentist_id = dentist.id
         option = dentists_by_id.get(dentist.id)
         if option is None:
             option = DentistOptionResponse(
@@ -950,6 +955,7 @@ def get_options(
     return AgendaOptionsResponse(
         timezone=_effective_timezone(company, active_site),
         active_site_id=context.auth_session.active_site_id,
+        own_dentist_id=own_dentist_id,
         dentists=list(dentists_by_id.values()),
         sites=[
             SiteOptionResponse(
@@ -1019,13 +1025,18 @@ def create_appointment(
     *,
     commit: bool = True,
 ) -> AppointmentResponse:
+    own_only = "appointments.create" not in context.permissions
+    if own_only and "appointments.create_own" not in context.permissions:
+        raise AgendaError("No tienes permiso para crear citas.", 403)
     _require_site(session, context, payload.site_id)
+    dentist = _require_dentist_site(session, context, payload.dentist_id, payload.site_id)
+    if own_only and dentist.user_id != context.user.id:
+        raise AgendaError("Solo puedes agendar citas en tu propia agenda.", 403)
+    if own_only and payload.is_overbook:
+        raise AgendaError("No tienes permiso para crear sobrecupos.", 403)
     _require_patient(session, context, payload.patient_id)
     appointment_type = _require_type(
         session, context, payload.appointment_type_id
-    )
-    _require_dentist_site(
-        session, context, payload.dentist_id, payload.site_id
     )
     _validate_conflicts(
         session,
@@ -1036,6 +1047,7 @@ def create_appointment(
         ends_at=payload.ends_at,
         is_overbook=payload.is_overbook,
         appointment_type=appointment_type,
+        disclose_conflict_details=not own_only,
     )
     appointment = Appointment(
         company_id=context.user.company_id,

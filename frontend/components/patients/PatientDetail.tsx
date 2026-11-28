@@ -510,7 +510,7 @@ export function PatientDetail({ patientId }: { patientId: string }) {
           <PatientAgendaWorkspace
             appointments={appointments}
             patientId={patient.id}
-            canCreate={patient.status === "Activo" && hasPermission("appointments.create")}
+            canCreate={patient.status === "Activo" && (hasPermission("appointments.create") || hasPermission("appointments.create_own"))}
             canViewFollowups={hasPermission("followups.view")}
             onOpenFollowup={openFollowup}
           />
@@ -1130,7 +1130,7 @@ function PatientAgendaWorkspace({
             href={`/agenda?patient_id=${patientId}&new=1`}
             className="inline-flex min-h-10 items-center rounded-xl bg-dentia-primary px-4 text-sm font-bold text-white"
           >
-            Nueva cita
+            Agendar próxima cita
           </Link>
         ) : null
       }

@@ -37,6 +37,9 @@ Paciente creado y disponible para programación de citas.
 
 * Secretaria
 * Odontólogo Administrador
+* Odontólogo, únicamente para su propia agenda, sin sobrecupos.
+
+El odontólogo puede iniciar la programación desde Agenda o desde la ficha del paciente. Dentia selecciona su perfil vinculado y ofrece solo las sedes activas autorizadas a las que pertenece.
 
 ## Flujo Principal
 

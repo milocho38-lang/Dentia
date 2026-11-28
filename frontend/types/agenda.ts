@@ -28,6 +28,7 @@ export interface AppointmentTypeOption {
 export interface AgendaOptions {
   timezone: string;
   active_site_id: string | null;
+  own_dentist_id: string | null;
   dentists: DentistOption[];
   sites: SiteOption[];
   appointment_types: AppointmentTypeOption[];

@@ -48,6 +48,7 @@ PERMISSIONS = (
     PermissionDefinition("patients.deactivate", "Desactivar pacientes", "patients", "Desactivar y reactivar pacientes con validación de agenda."),
     PermissionDefinition("appointments.view", "Ver agenda", "appointments", "Consultar citas y agenda."),
     PermissionDefinition("appointments.create", "Crear citas", "appointments", "Programar citas."),
+    PermissionDefinition("appointments.create_own", "Crear citas propias", "appointments", "Programar citas en la agenda del propio odontólogo."),
     PermissionDefinition("appointments.update", "Actualizar citas", "appointments", "Editar, confirmar y reprogramar citas."),
     PermissionDefinition("appointments.cancel", "Cancelar citas", "appointments", "Cancelar citas con trazabilidad."),
     PermissionDefinition("appointments.overbook", "Crear sobrecupos", "appointments", "Crear citas marcadas como sobrecupo."),
@@ -267,6 +268,7 @@ DENTIST_IDENTITY_PERMISSION_CODES = frozenset(
 )
 CLINIC_ADMIN_PERMISSION_CODES = (
     ALL_PERMISSION_CODES - PLATFORM_PERMISSION_CODES - CLINICAL_SENSITIVE_PERMISSION_CODES
+    - {"appointments.create_own"}
 )
 PLATFORM_ADMIN_PERMISSIONS = PLATFORM_PERMISSION_CODES | frozenset(
     {"consent.library.read", "orthodontics.entitlement.view"}
@@ -330,6 +332,7 @@ DENTIST_PERMISSIONS = frozenset(
         "patients.create",
         "patients.update",
         "appointments.view",
+        "appointments.create_own",
         "appointments.complete",
         "followups.view",
         "followups.manage",
@@ -409,7 +412,7 @@ DENTIST_PERMISSIONS = frozenset(
     }
 )
 
-DENTIST_ADMIN_PERMISSIONS = SECRETARY_PERMISSIONS | DENTIST_PERMISSIONS | frozenset(
+DENTIST_ADMIN_PERMISSIONS = SECRETARY_PERMISSIONS | (DENTIST_PERMISSIONS - {"appointments.create_own"}) | frozenset(
     {
         "company.view",
         "company.update",
