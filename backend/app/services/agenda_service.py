@@ -424,6 +424,7 @@ def _validate_conflicts(
     appointment_type: AppointmentType,
     exclude_id: UUID | None = None,
     disclose_conflict_details: bool = True,
+    allow_own_overbook: bool = False,
 ) -> None:
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
@@ -446,7 +447,7 @@ def _validate_conflicts(
         )
     if dentist_ids:
         can_overbook = (
-            "appointments.overbook" in context.permissions
+            ("appointments.overbook" in context.permissions or allow_own_overbook)
             and appointment_type.allows_overbook
         )
         if not is_overbook:
@@ -1032,8 +1033,6 @@ def create_appointment(
     dentist = _require_dentist_site(session, context, payload.dentist_id, payload.site_id)
     if own_only and dentist.user_id != context.user.id:
         raise AgendaError("Solo puedes agendar citas en tu propia agenda.", 403)
-    if own_only and payload.is_overbook:
-        raise AgendaError("No tienes permiso para crear sobrecupos.", 403)
     _require_patient(session, context, payload.patient_id)
     appointment_type = _require_type(
         session, context, payload.appointment_type_id
@@ -1048,6 +1047,8 @@ def create_appointment(
         is_overbook=payload.is_overbook,
         appointment_type=appointment_type,
         disclose_conflict_details=not own_only,
+        # The scoped permission and linked provider were validated above.
+        allow_own_overbook=own_only,
     )
     appointment = Appointment(
         company_id=context.user.company_id,

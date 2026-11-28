@@ -723,7 +723,7 @@ Pueden crear sobrecupos:
 * Administrador.
 * Odontólogo Administrador.
 
-Un odontólogo sin privilegios administrativos no puede crear sobrecupos.
+El odontólogo puede crear sobrecupos únicamente en su propia agenda y en una sede autorizada. Requiere un cruce con otra cita del profesional, un tipo de cita que permita sobrecupos y un motivo; nunca permite dos citas simultáneas del mismo paciente.
 
 ---
 

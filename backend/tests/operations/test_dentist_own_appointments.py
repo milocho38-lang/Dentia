@@ -3,7 +3,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from app.models.agenda import Appointment, Dentist, DentistSite
+from app.models.agenda import Appointment, Dentist, DentistSite, Patient
 from app.models.audit_event import AuditEvent
 
 
@@ -24,6 +24,12 @@ def test_dentist_schedules_own_appointment_without_gaining_admin_permissions(
             company_id=clinic.company.id, dentist_id=linked.id, site_id=site.id,
             created_by=clinic.admin.user.id,
         ))
+    second_patient = Patient(
+        company_id=clinic.company.id, first_names="Otro", last_names="Paciente ficticio",
+        mobile="12025550143", status="Activo", search_text="otro paciente ficticio",
+        created_by=clinic.admin.user.id, updated_by=clinic.admin.user.id,
+    )
+    db_session.add(second_patient)
     db_session.commit()
     options = api_client.get("/api/agenda/options", token=actor.token).json()
     assert options["own_dentist_id"] == str(linked.id)
@@ -47,7 +53,7 @@ def test_dentist_schedules_own_appointment_without_gaining_admin_permissions(
     assert post(dentist_id=str(clinic.dentist_profile.id)).status_code == 403
     assert post(site_id=str(clinic.site_2.id)).status_code == 403
     assert post(patient_id=str(other.patient.id)).status_code == 400
-    assert post(is_overbook=True, overbook_reason="No permitido").status_code == 403
+    assert post(is_overbook=True, overbook_reason="No hay cruce").status_code == 400
     assert api_client.post(path, json=payload).status_code == 401
 
     created = post()
@@ -64,6 +70,40 @@ def test_dentist_schedules_own_appointment_without_gaining_admin_permissions(
     assert conflict.status_code == 409, conflict.text
     assert conflict.json()["detail"]["conflicts"] == []
     assert conflict.json()["detail"]["can_overbook"] is False
+    assert post(is_overbook=True, overbook_reason="Paciente duplicado").status_code == 409
+
+    second_id = str(second_patient.id)
+    same_dentist = post(patient_id=second_id)
+    assert same_dentist.status_code == 409
+    assert same_dentist.json()["detail"]["can_overbook"] is True
+    assert same_dentist.json()["detail"]["conflicts"] == []
+    for invalid_reason in (None, "", "   "):
+        assert post(patient_id=second_id, is_overbook=True, overbook_reason=invalid_reason).status_code == 422
+    assert post(
+        patient_id=second_id, dentist_id=str(clinic.dentist_profile.id),
+        is_overbook=True, overbook_reason="Profesional ajeno",
+    ).status_code == 403
+    assert post(
+        patient_id=second_id, site_id=str(clinic.site_2.id),
+        is_overbook=True, overbook_reason="Sede no autorizada",
+    ).status_code == 403
+
+    clinic.appointment_type.allows_overbook = False
+    db_session.commit()
+    assert post(patient_id=second_id).json()["detail"]["can_overbook"] is False
+    assert post(patient_id=second_id, is_overbook=True, overbook_reason="Tipo bloqueado").status_code == 403
+    clinic.appointment_type.allows_overbook = True
+    db_session.commit()
+    overbook = post(patient_id=second_id, is_overbook=True, overbook_reason="  Atención prioritaria  ")
+    assert overbook.status_code == 201, overbook.text
+    overbook_id = UUID(overbook.json()["id"])
+    saved = db_session.get(Appointment, overbook_id)
+    assert saved.is_overbook and saved.overbook_reason == "Atención prioritaria"
+    assert saved.dentist_id == linked.id
+    audit = db_session.scalar(select(AuditEvent).where(
+        AuditEvent.action == "APPOINTMENT_OVERBOOK_CREATED", AuditEvent.entity_id == overbook_id,
+    ))
+    assert audit.user_id == actor.user.id
     assert api_client.post(f"{path}/{appointment_id}/cancel", token=actor.token, json={
         "reason": "No se amplió el permiso",
     }).status_code == 403

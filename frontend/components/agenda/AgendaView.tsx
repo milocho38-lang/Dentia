@@ -791,7 +791,7 @@ export function AgendaView() {
           ownDentistId={ownDentistId}
           defaultSiteId={siteId}
           preselectedPatient={preselectedPatient}
-          canOverbook={canCreateAny && hasPermission("appointments.overbook")}
+          canOverbook={Boolean(ownDentistId) || (canCreateAny && hasPermission("appointments.overbook"))}
           timeZone={activeTimeZone}
           onClose={() => setNewOpen(false)}
           onCreated={async () => {

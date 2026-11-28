@@ -37,7 +37,7 @@ Paciente creado y disponible para programación de citas.
 
 * Secretaria
 * Odontólogo Administrador
-* Odontólogo, únicamente para su propia agenda, sin sobrecupos.
+* Odontólogo, únicamente para su propia agenda.
 
 El odontólogo puede iniciar la programación desde Agenda o desde la ficha del paciente. Dentia selecciona su perfil vinculado y ofrece solo las sedes activas autorizadas a las que pertenece.
 
@@ -67,7 +67,7 @@ Si existe conflicto de agenda para el odontólogo, el sistema podrá permitir so
 * Administrador.
 * Odontólogo Administrador.
 
-Un odontólogo sin privilegios administrativos no podrá crear sobrecupos.
+El odontólogo también puede crear un sobrecupo en su propia agenda, en una sede autorizada, si el tipo de cita lo admite y registra el motivo. No se permite duplicar una cita del mismo paciente en ese horario ni marcar sobrecupo en un horario sin cruce.
 
 ## Resultado
 
