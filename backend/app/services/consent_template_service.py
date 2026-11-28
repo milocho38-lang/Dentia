@@ -321,7 +321,15 @@ def list_templates(session: Session, context: AuthContext, *, text_query: str | 
     if specialty:
         normalized = specialty.strip().upper()
         responses = [item for item in responses if any(any(spec.code == normalized for spec in version.specialties) for version in [*(item.draft_versions), *([item.published_version] if item.published_version else [])])]
-    return ConsentTemplateListResponse(items=responses, total=len(responses))
+    tenant_country_code = None
+    if "PLATFORM_ADMIN" not in context.roles:
+        company = session.get(Company, context.user.company_id)
+        if company is not None:
+            try:
+                tenant_country_code = company_country_code(company)
+            except TenantCountryError:
+                pass
+    return ConsentTemplateListResponse(items=responses, total=len(responses), tenant_country_code=tenant_country_code)
 
 
 def get_template(session: Session, context: AuthContext, template_id: UUID) -> ConsentTemplateResponse:

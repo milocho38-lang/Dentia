@@ -845,7 +845,16 @@ def test_library_listing_filters_review_and_no_private_install_leak(api_client, 
     assert signer.json()["total"] > 0
     assert all(item["signer_scope"] == "PATIENT_SELF" for item in signer.json()["items"])
     assert api_client.get("/api/consent-library", token=security_world.tenant_a.secretary.token).status_code == 403
-    assert api_client.get("/api/consent-library", token=security_world.tenant_a.dentist.token).status_code == 403
+    dentist = security_world.tenant_a.dentist
+    dentist_library = api_client.get("/api/consent-library?country=CL", token=dentist.token)
+    assert dentist_library.status_code == 200, dentist_library.text
+    assert dentist_library.json()["total"] == 35
+    assert all(version["country_code"] == "CO" for item in dentist_library.json()["items"] for version in item["versions"])
+    dentist_templates = api_client.get("/api/consent-templates", token=dentist.token)
+    assert dentist_templates.status_code == 200
+    assert dentist_templates.json()["tenant_country_code"] == "CO"
+    for endpoint in ("/api/sites", "/api/company"):
+        assert api_client.get(endpoint, token=dentist.token).status_code == 403
     assert api_client.get("/api/consent-library", token=security_world.platform_admin.token).status_code == 200
 
     _, version = _published_adult_version(db_session)
@@ -855,6 +864,9 @@ def test_library_listing_filters_review_and_no_private_install_leak(api_client, 
     assert source_for_platform.status_code == 200
     assert "source_text" in source_for_platform.json()
     assert "Texto del documento fuente" not in response.text
+    for action in ("install", "clone", "approve-equivalence"):
+        assert api_client.post(f"/api/consent-library/versions/{version.id}/{action}", token=dentist.token, json={}).status_code == 403
+    assert api_client.get(f"/api/consent-library/versions/{version.id}/source", token=dentist.token).status_code == 403
     installed = api_client.post(f"/api/consent-library/versions/{version.id}/install", token=admin_a.token, json={})
     assert installed.status_code == 200, installed.text
     list_a = api_client.get("/api/consent-library?country=CO", token=admin_a.token).json()

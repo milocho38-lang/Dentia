@@ -219,6 +219,19 @@ def test_paper_consent_adult_packet_digitization_reorder_finalize_and_immutable(
     assert persisted and persisted.verification_version == "PAPER_VERIFY_V1" and persisted.original_physical_retention_acknowledged_at
 
 
+def test_dentist_can_prepare_and_download_printable_consent_without_admin(api_client, db_session, security_world):
+    tenant = security_world.tenant_a
+    instance = _prepare_paper(api_client, db_session, tenant, "DENTIST-PAPER")
+    route = f"/api/consent-instances/{instance['id']}/paper"
+    result = api_client.post(route, token=tenant.dentist.token)
+    assert result.status_code == 200, result.text
+    printable = api_client.get(f"{route}/print-document", token=tenant.dentist.token)
+    assert printable.status_code == 200 and printable.content.startswith(b"%PDF")
+    assert printable.headers["cache-control"] == "no-store"
+    assert api_client.get(f"{route}/print-document", token=security_world.tenant_b.dentist.token).status_code == 404
+    assert api_client.post(f"{route}/record-signed", token=tenant.dentist.token, json={"confirmed": True}).status_code == 403
+
+
 def test_paper_consent_minor_responsible_adult_and_human_relationship(api_client, db_session, security_world):
     tenant = security_world.tenant_a
     responsible = {"full_name": "Tía Responsable Prueba", "document_type": "CC", "document_number": "900011", "relationship_type": "AUNT_UNCLE", "email": "tia@example.test", "phone": "3000000000", "identity_verified": True}

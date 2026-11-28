@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { Alert } from "@/components/shared/Alert";
 import { Spinner } from "@/components/shared/Spinner";
 import { useAuth } from "@/hooks/useAuth";
-import { getCompany, listSites } from "@/services/organizationService";
+import { listSites } from "@/services/organizationService";
 import { approveConsentLibraryEquivalence, cloneConsentLibraryVersion, getConsentLibrarySourceReview, installConsentLibraryVersion, listConsentLibrary } from "@/services/consentLibraryService";
 import { listProcedureCatalog } from "@/services/treatmentService";
 import {
@@ -169,6 +169,8 @@ export function ConsentTemplatesPage() {
   const isPlatformAdmin = user?.roles.includes("PLATFORM_ADMIN") ?? false;
   const canCreate = hasPermission("consent.template.create");
   const canReadLibrary = hasPermission("consent.library.read");
+  const canViewSites = hasPermission("sites.view");
+  const canViewProcedures = hasPermission("procedure_catalog.view");
   const canInstallLibrary = hasPermission("consent.library.install");
   const canCloneLibrary = hasPermission("consent.library.clone");
   const canManageLibrary = isPlatformAdmin && hasPermission("consent.library.manage");
@@ -186,7 +188,7 @@ export function ConsentTemplatesPage() {
   const [draft, setDraft] = useState<ConsentVersionInput>(emptyDraft);
   const [kinds, setKinds] = useState<ConsentCatalogItem[]>([]);
   const [variables, setVariables] = useState<ConsentCatalogItem[]>([]);
-  const [sites, setSites] = useState<Site[]>([]);
+  const [sites, setSites] = useState<Pick<Site, "id" | "name">[]>([]);
   const [procedures, setProcedures] = useState<ProcedureCatalogItem[]>([]);
   const [search, setSearch] = useState("");
   const [country, setCountry] = useState("");
@@ -238,13 +240,12 @@ export function ConsentTemplatesPage() {
     setLibraryError(null);
     try {
       const query = buildConsentTemplateQuery({ search, country, documentKind: kind, status, siteId: filterSite, procedureId: filterProcedure, specialty: filterSpecialty });
-      const [list, kindItems, variableItems, siteItems, procedureItems, company] = await Promise.all([
+      const [list, kindItems, variableItems, siteItems, procedureItems] = await Promise.all([
         listConsentTemplates(query),
         getConsentDocumentKinds(),
         getConsentVariables(),
-        listSites(),
-        listProcedureCatalog(),
-        isPlatformAdmin ? Promise.resolve(null) : getCompany(),
+        canViewSites ? listSites() : Promise.resolve({ items: user?.sites ?? [] }),
+        canViewProcedures ? listProcedureCatalog() : Promise.resolve({ items: [] }),
       ]);
       const libraryQuery = new URLSearchParams();
       if (search) libraryQuery.set("q", search);
@@ -266,9 +267,9 @@ export function ConsentTemplatesPage() {
       setVariables(variableItems);
       setSites(siteItems.items);
       setProcedures(procedureItems.items);
-      if (company) {
-        const companyCountry = company.country?.trim().toLowerCase() === "chile" ? "CL" : "CO";
-        setTenantCountry(companyCountry);
+      const companyCountry = list.tenant_country_code ?? null;
+      setTenantCountry(companyCountry);
+      if (companyCountry) {
         setCreateForm((current) => ({
           ...current,
           country_code: companyCountry,
@@ -284,13 +285,13 @@ export function ConsentTemplatesPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeTab, canReadLibrary, country, filterProcedure, filterSite, filterSpecialty, isPlatformAdmin, kind, search, selected, status]);
+  }, [activeTab, canReadLibrary, canViewProcedures, canViewSites, country, filterProcedure, filterSite, filterSpecialty, isPlatformAdmin, kind, search, selected, status, user?.sites]);
 
   useEffect(() => {
     void load();
     // La selección se refresca explícitamente después de cada mutación.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [country, filterProcedure, filterSite, filterSpecialty, kind, search, status]);
+  }, [canReadLibrary, canViewProcedures, canViewSites, country, filterProcedure, filterSite, filterSpecialty, kind, search, status, user?.sites]);
 
   const allVersions = useMemo(() => versions, [versions]);
 
@@ -525,7 +526,7 @@ export function ConsentTemplatesPage() {
 
       <section className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 xl:grid-cols-4">
         <input aria-label="Buscar plantillas" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nombre o código" className="min-h-11 rounded-xl border border-slate-300 px-3 text-sm" />
-        {isPlatformAdmin ? <select aria-label="Filtrar por país" value={country} onChange={(event) => setCountry(event.target.value)} className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm"><option value="">Todos los países</option><option value="CO">Colombia</option><option value="CL">Chile</option></select> : <div className="flex min-h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-600">País de la empresa: {tenantCountry === "CL" ? "Chile" : "Colombia"}</div>}
+        {isPlatformAdmin ? <select aria-label="Filtrar por país" value={country} onChange={(event) => setCountry(event.target.value)} className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm"><option value="">Todos los países</option><option value="CO">Colombia</option><option value="CL">Chile</option></select> : <div className="flex min-h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-600">País de la empresa: {tenantCountry === "CL" ? "Chile" : tenantCountry === "CO" ? "Colombia" : "Sin país compatible"}</div>}
         <select aria-label="Filtrar por tipo" value={kind} onChange={(event) => setKind(event.target.value)} className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm"><option value="">Todos los tipos</option>{kinds.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select>
         <select aria-label="Filtrar por estado" value={status} onChange={(event) => setStatus(event.target.value)} className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm"><option value="">Todos los estados</option><option value="DRAFT">Con borrador</option><option value="PUBLISHED">Publicada</option><option value="ACTIVE">Activa</option><option value="INACTIVE">Inactiva</option></select>
         <select aria-label="Filtrar por sede" value={filterSite} onChange={(event) => setFilterSite(event.target.value)} className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm"><option value="">Todas las sedes</option>{sites.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
@@ -535,6 +536,7 @@ export function ConsentTemplatesPage() {
 
       {loading ? <div className="flex min-h-48 items-center justify-center"><Spinner /></div> : activeTab === "library" ? (
         <section className="grid gap-4 lg:grid-cols-2">
+          {!canInstallLibrary && !canCloneLibrary && <div className="lg:col-span-2"><Alert tone="info">Para usar un formulario con un paciente, un administrador debe agregarlo, revisarlo y publicarlo para la clínica. Luego podrás elegirlo desde la ficha del paciente, en Documentos → Consentimientos.</Alert></div>}
           {libraryError && <div className="lg:col-span-2"><Alert tone="error">{libraryError}<button type="button" onClick={() => void load()} className="ml-3 rounded-lg border border-red-200 px-3 py-1 text-xs font-black text-red-700">Reintentar</button></Alert></div>}
           {!libraryError && libraryItems.length === 0 && <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500 lg:col-span-2">La Biblioteca Dentia todavía no tiene documentos disponibles en esta base de datos.</div>}
           {libraryItems.map((item) => {

@@ -325,6 +325,7 @@ class ConsentTemplateResponse(BaseModel):
 
 
 class ConsentTemplateListResponse(BaseModel):
+    tenant_country_code: str | None = None
     items: list[ConsentTemplateResponse]
     total: int
 

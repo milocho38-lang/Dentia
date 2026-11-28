@@ -10,7 +10,7 @@ import type {
 } from "@/types/consentTemplate";
 
 export function listConsentTemplates(query = "") {
-  return apiRequest<{ items: ConsentTemplate[]; total: number }>(`/api/consent-templates${query}`);
+  return apiRequest<{ items: ConsentTemplate[]; total: number; tenant_country_code?: "CO" | "CL" | null }>(`/api/consent-templates${query}`);
 }
 
 export function getConsentTemplate(id: string) {
