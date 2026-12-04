@@ -324,8 +324,16 @@ export function AgendaView() {
       preselectedPatientId ? getPatient(preselectedPatientId) : null,
     ])
       .then(([loaded, patient]) => {
+        const initialSiteId = loaded.active_site_id ?? "";
+        const initialTimeZone =
+          loaded.sites.find((site) => site.id === initialSiteId)?.timezone ??
+          loaded.timezone ??
+          FALLBACK_TIMEZONE;
+        const initialDate = dateInTimeZone(new Date(), initialTimeZone);
+        setDate(initialDate);
+        setVisibleRange(dayRange(initialDate, initialTimeZone));
         setOptions(loaded);
-        setSiteId(loaded.active_site_id ?? "");
+        setSiteId(initialSiteId);
         if (loaded.own_agenda_only) {
           setDentistId("");
         } else if (loaded.dentists.length === 1) {
@@ -429,7 +437,10 @@ export function AgendaView() {
           ? "timeGridWeek"
           : "timeGridDay",
     );
-    setDate(dateInTimeZone(arg.view.calendar.getDate(), activeTimeZone));
+    // FullCalendar's calendar date is a wall-clock value, not a UTC instant.
+    // Use its formatter so the picker keeps the same date as the grid.
+    const calendar = arg.view.calendar;
+    setDate(calendar.formatIso(calendar.getDate(), true));
     if (!isValidRange(range)) {
       setError("El rango de consulta no es válido.");
       return;
@@ -454,7 +465,11 @@ export function AgendaView() {
   function navigateCalendar(action: "today" | "prev" | "next") {
     const calendarApi = calendarRef.current?.getApi();
     if (calendarApi) {
-      calendarApi[action]();
+      if (action === "today") {
+        calendarApi.gotoDate(dateInTimeZone(new Date(), activeTimeZone));
+      } else {
+        calendarApi[action]();
+      }
       return;
     }
     if (calendarView !== "timeGridDay") return;
@@ -467,6 +482,7 @@ export function AgendaView() {
   }
 
   function goToDate(value: string) {
+    if (!value) return;
     setDate(value);
     const calendarApi = calendarRef.current?.getApi();
     if (calendarApi) {
