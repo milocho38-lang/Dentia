@@ -57,7 +57,7 @@ AUTHENTICATED_ONLY_ROUTES = {
     ("POST", "/api/auth/change-password"),
 }
 
-EXPECTED_ROUTE_COUNT = 334
+EXPECTED_ROUTE_COUNT = 335
 
 
 def read(relative: str) -> str:

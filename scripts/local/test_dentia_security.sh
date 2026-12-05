@@ -130,6 +130,7 @@ run_db_suite() {
     "backend/tests/finance"
     "backend/tests/administration"
     "backend/tests/treatments"
+    "backend/tests/operations"
   )
 
   if [ ! -x "backend/.venv/bin/pytest" ]; then
