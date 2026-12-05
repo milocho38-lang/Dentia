@@ -5,7 +5,7 @@ from urllib.parse import quote
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, text
+from sqlalchemy import and_, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -293,14 +293,15 @@ def _clinical_fields(
     }
 
 
-def _to_response(session: Session, row) -> AppointmentResponse:
+def _to_response(session: Session, row, *, clinical: dict | None = None) -> AppointmentResponse:
     if len(row) == 6:
         appointment, patient, dentist, site, appointment_type, company = row
     else:
         appointment, patient, dentist, site, appointment_type = row
         company = None
     timezone_name = _effective_timezone(company, site)
-    clinical = _clinical_fields(session, appointment)
+    if clinical is None:
+        clinical = _clinical_fields(session, appointment)
     return AppointmentResponse(
         id=appointment.id,
         patient_id=patient.id,
@@ -1032,7 +1033,13 @@ def get_events(
     if dentist_id:
         filters.append(Appointment.dentist_id == dentist_id)
     rows = session.execute(
-        select(Appointment, Patient, Dentist, Site, AppointmentType, Company)
+        select(
+            Appointment, Patient, Dentist, Site, AppointmentType, Company,
+            ClinicalRecord.id.is_not(None).label("has_clinical_record"),
+            ClinicalEvolution.id.label("agenda_evolution_id"),
+            ClinicalEvolution.status.label("agenda_evolution_status"),
+            ClinicalEvolution.version.label("agenda_evolution_version"),
+        )
         .join(Patient, Patient.id == Appointment.patient_id)
         .join(Dentist, Dentist.id == Appointment.dentist_id)
         .join(Site, Site.id == Appointment.site_id)
@@ -1041,10 +1048,38 @@ def get_events(
             AppointmentType,
             AppointmentType.id == Appointment.appointment_type_id,
         )
+        # Both joins match unique keys within the clinic, so appointments
+        # without clinical records stay visible and no appointment is duplicated.
+        .outerjoin(
+            ClinicalRecord,
+            and_(
+                ClinicalRecord.company_id == Appointment.company_id,
+                ClinicalRecord.patient_id == Appointment.patient_id,
+            ),
+        )
+        .outerjoin(
+            ClinicalEvolution,
+            and_(
+                ClinicalEvolution.company_id == Appointment.company_id,
+                ClinicalEvolution.appointment_id == Appointment.id,
+            ),
+        )
         .where(*filters)
         .order_by(Appointment.starts_at)
     )
-    return AgendaEventsResponse(items=[_to_response(session, row) for row in rows])
+    return AgendaEventsResponse(items=[
+        _to_response(
+            session,
+            row[:6],
+            clinical={
+                "clinical_record_exists": row.has_clinical_record,
+                "clinical_evolution_id": row.agenda_evolution_id,
+                "clinical_evolution_status": row.agenda_evolution_status,
+                "clinical_evolution_version": row.agenda_evolution_version,
+            },
+        )
+        for row in rows
+    ])
 
 
 def create_appointment(
