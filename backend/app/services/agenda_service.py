@@ -443,10 +443,19 @@ def _validate_conflicts(
     disclose_conflict_details: bool = True,
     allow_own_overbook: bool = False,
 ) -> None:
+    # Serialize competing bookings for the same patient across dentists and sites.
+    # Always lock patient before dentist. The two-argument PostgreSQL lock space
+    # is separate from the existing single-argument dentist locks.
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext('agenda:patient'), hashtext(:key))"),
+        {"key": f"{context.user.company_id}:{patient_id}"},
+    )
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
         {"key": f"agenda:{context.user.company_id}:{dentist_id}"},
     )
+    # Check in a fresh statement after acquiring the locks so READ COMMITTED
+    # sees the winning transaction's appointment.
     dentist_ids, patient_ids = _find_conflicts(
         session,
         company_id=context.user.company_id,
