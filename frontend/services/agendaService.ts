@@ -1,4 +1,5 @@
 import { apiRequest } from "@/services/apiClient";
+import type { AgendaChanges, AgendaSnapshot } from "@/lib/agendaRefresh";
 export { completeAppointment } from "@/services/followupService";
 import type {
   AgendaOptions,
@@ -16,25 +17,42 @@ export async function getAgendaOptions() {
   return apiRequest<AgendaOptions>("/api/agenda/options");
 }
 
-export async function getAgendaEvents(
+function agendaEventParams(startsAt: string, endsAt: string, dentistId?: string, siteId?: string) {
+  const params = new URLSearchParams({ starts_at: startsAt, ends_at: endsAt });
+  if (dentistId) params.set("dentist_id", dentistId);
+  if (siteId) params.set("site_id", siteId);
+  return params.toString();
+}
+
+export function getAgendaEvents(
   startsAt: string,
   endsAt: string,
   dentistId?: string,
   siteId?: string,
   signal?: AbortSignal,
 ) {
-  const params = new URLSearchParams({
-    starts_at: startsAt,
-    ends_at: endsAt,
-  });
-  if (dentistId) params.set("dentist_id", dentistId);
-  if (siteId) params.set("site_id", siteId);
-  const response = await apiRequest<{ items: Appointment[] }>(
-    `/api/agenda/events?${params.toString()}`,
-    { signal, cache: "no-store" },
-  );
-  return response.items;
+  const params = agendaEventParams(startsAt, endsAt, dentistId, siteId);
+  return apiRequest<AgendaSnapshot>(`/api/agenda/events?${params}`, { signal, cache: "no-store" });
 }
+
+export function getAgendaEventChanges(
+  startsAt: string,
+  endsAt: string,
+  dentistId: string | undefined,
+  siteId: string | undefined,
+  versions: Record<string, string>,
+  signal: AbortSignal,
+) {
+  const params = agendaEventParams(startsAt, endsAt, dentistId, siteId);
+  return apiRequest<AgendaChanges>(`/api/agenda/events/changes?${params}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ versions }),
+    signal,
+    cache: "no-store",
+  });
+}
+
 
 export function createQuickPatient(data: {
   first_names: string;

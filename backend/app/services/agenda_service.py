@@ -5,7 +5,7 @@ from urllib.parse import quote
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, select, text
+from sqlalchemy import Text, and_, cast, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -29,6 +29,7 @@ from app.models.site import Site
 from app.models.treatment import Treatment, TreatmentProcedure
 from app.models.user import User
 from app.schemas.agenda_schema import (
+    AgendaChangesResponse,
     AgendaEventsResponse,
     AgendaOptionsResponse,
     AppointmentClinicalContextResponse,
@@ -1006,7 +1007,7 @@ def get_options(
     )
 
 
-def get_events(
+def _agenda_event_query(
     session: Session,
     context: AuthContext,
     *,
@@ -1014,7 +1015,7 @@ def get_events(
     ends_at: datetime,
     dentist_id: UUID | None,
     site_id: UUID | None,
-) -> AgendaEventsResponse:
+):
     if starts_at.tzinfo is None or ends_at.tzinfo is None or ends_at <= starts_at:
         raise AgendaError("El rango de consulta no es válido.")
     site_ids = _authorized_site_ids(session, context)
@@ -1032,13 +1033,27 @@ def get_events(
         filters.extend(_agenda_owner_filters(context))
     if dentist_id:
         filters.append(Appointment.dentist_id == dentist_id)
-    rows = session.execute(
+    # Fingerprint only fields used in the agenda response (including its
+    # clinical summaries). Token issuance and unrelated edits don't invalidate it.
+    revision = func.md5(cast(func.jsonb_build_array(
+        Appointment.id, Appointment.origin_appointment_id,
+        Appointment.starts_at, Appointment.ends_at, Appointment.reason, Appointment.notes,
+        Appointment.status, Appointment.is_overbook, Appointment.overbook_reason,
+        Appointment.confirmation_method, Appointment.confirmed_at,
+        Patient.id, Patient.first_names, Patient.last_names, Patient.mobile,
+        Dentist.id, Dentist.name, Site.id, Site.name, Site.timezone,
+        AppointmentType.id, AppointmentType.name, Company.timezone,
+        ClinicalRecord.id.is_not(None),
+        ClinicalEvolution.id, ClinicalEvolution.status, ClinicalEvolution.version,
+    ), Text)).label("agenda_revision")
+    statement = (
         select(
             Appointment, Patient, Dentist, Site, AppointmentType, Company,
             ClinicalRecord.id.is_not(None).label("has_clinical_record"),
             ClinicalEvolution.id.label("agenda_evolution_id"),
             ClinicalEvolution.status.label("agenda_evolution_status"),
             ClinicalEvolution.version.label("agenda_evolution_version"),
+            revision,
         )
         .join(Patient, Patient.id == Appointment.patient_id)
         .join(Dentist, Dentist.id == Appointment.dentist_id)
@@ -1065,10 +1080,16 @@ def get_events(
             ),
         )
         .where(*filters)
-        .order_by(Appointment.starts_at)
+        .order_by(Appointment.starts_at, Appointment.id)
     )
-    return AgendaEventsResponse(items=[
-        _to_response(
+    return statement, revision
+
+
+def _agenda_events_response(session: Session, rows) -> AgendaEventsResponse:
+    items = []
+    versions = {}
+    for row in rows:
+        items.append(_to_response(
             session,
             row[:6],
             clinical={
@@ -1077,9 +1098,57 @@ def get_events(
                 "clinical_evolution_status": row.agenda_evolution_status,
                 "clinical_evolution_version": row.agenda_evolution_version,
             },
-        )
-        for row in rows
-    ])
+        ))
+        versions[row[0].id] = row.agenda_revision
+    return AgendaEventsResponse(items=items, versions=versions)
+
+
+def get_events(
+    session: Session,
+    context: AuthContext,
+    *,
+    starts_at: datetime,
+    ends_at: datetime,
+    dentist_id: UUID | None,
+    site_id: UUID | None,
+) -> AgendaEventsResponse:
+    statement, _ = _agenda_event_query(
+        session, context, starts_at=starts_at, ends_at=ends_at,
+        dentist_id=dentist_id, site_id=site_id,
+    )
+    return _agenda_events_response(session, session.execute(statement))
+
+
+def get_event_changes(
+    session: Session,
+    context: AuthContext,
+    *,
+    starts_at: datetime,
+    ends_at: datetime,
+    dentist_id: UUID | None,
+    site_id: UUID | None,
+    versions: dict[UUID, str],
+) -> AgendaChangesResponse:
+    statement, revision = _agenda_event_query(
+        session, context, starts_at=starts_at, ends_at=ends_at,
+        dentist_id=dentist_id, site_id=site_id,
+    )
+    current = dict(session.execute(statement.with_only_columns(
+        Appointment.id, revision, maintain_column_froms=True,
+    ).order_by(None)).tuples().all())
+    changed = [event_id for event_id, value in current.items() if versions.get(event_id) != value]
+    removed = set(versions) - current.keys()
+    if not changed:
+        return AgendaChangesResponse(items=[], removed_ids=sorted(removed))
+    # Reapply the same scope when fetching changed rows. Capture actual returned
+    # versions, so an intervening commit cannot leave the browser with stale data.
+    result = _agenda_events_response(session, session.execute(
+        statement.where(Appointment.id.in_(changed))
+    ))
+    removed.update(event_id for event_id in changed if event_id in versions and event_id not in result.versions)
+    return AgendaChangesResponse(
+        items=result.items, versions=result.versions, removed_ids=sorted(removed),
+    )
 
 
 def create_appointment(

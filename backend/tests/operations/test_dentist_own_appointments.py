@@ -129,6 +129,13 @@ def test_dentist_schedules_own_appointment_without_gaining_admin_permissions(
     assert options["own_agenda_only"] is True
     assert events(actor.token) == own
     assert events(actor.token, dentist_id=str(clinic.dentist_profile.id)) == set()
+    changes = api_client.post(
+        "/api/agenda/events/changes", token=actor.token, params=times,
+        json={"versions": {coworker: "0" * 32}},
+    )
+    assert changes.status_code == 200, changes.text
+    assert {row["id"] for row in changes.json()["items"]} == own
+    assert coworker not in changes.json()["versions"]
     assert events(actor.token, dentist_id=str(linked.id)) == own
     for wide_actor in (clinic.secretary, clinic.admin, clinic.dentist_admin):
         wide_options = api_client.get("/api/agenda/options", token=wide_actor.token).json()

@@ -1,7 +1,8 @@
 from datetime import date, datetime
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 
 CONFIRMATION_METHODS = {"WhatsApp", "Llamada", "Presencial"}
@@ -201,8 +202,21 @@ class AppointmentResponse(BaseModel):
     clinical_evolution_version: int | None = None
 
 
+# A bound on the client's last snapshot; larger calendars can use a full read.
+AgendaRevision = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
+
+
 class AgendaEventsResponse(BaseModel):
     items: list[AppointmentResponse]
+    versions: dict[UUID, AgendaRevision] = Field(default_factory=dict)
+
+
+class AgendaChangesRequest(BaseModel):
+    versions: dict[UUID, AgendaRevision] = Field(max_length=2000)
+
+
+class AgendaChangesResponse(AgendaEventsResponse):
+    removed_ids: list[UUID] = Field(default_factory=list)
 
 
 class AppointmentWhatsAppLinkResponse(BaseModel):

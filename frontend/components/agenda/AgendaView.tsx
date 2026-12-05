@@ -18,6 +18,11 @@ import { Modal } from "@/components/shared/Modal";
 import { Spinner } from "@/components/shared/Spinner";
 import { useAuth } from "@/hooks/useAuth";
 import {
+  applyAgendaChanges,
+  refreshOpenConfirmation,
+  type AgendaSnapshot,
+} from "@/lib/agendaRefresh";
+import {
   applyAppointmentType,
   initializeAppointmentSchedule,
 } from "@/lib/appointmentFormState";
@@ -29,6 +34,7 @@ import {
   createAppointment,
   createQuickPatient,
   generateAppointmentWhatsApp,
+  getAgendaEventChanges,
   getAgendaEvents,
   getAgendaOptions,
   getAppointmentClinicalContext,
@@ -234,6 +240,7 @@ function conflictFrom(error: unknown) {
 export function AgendaView() {
   const calendarRef = useRef<FullCalendar | null>(null);
   const eventsRequest = useRef<AbortController | null>(null);
+  const eventsSnapshot = useRef<AgendaSnapshot | null>(null);
   const searchParams = useSearchParams();
   const preselectedPatientId = searchParams.get("patient_id");
   const shouldOpenNewAppointment = searchParams.get("new") === "1";
@@ -283,29 +290,32 @@ export function AgendaView() {
     eventsRequest.current = request;
     try {
       if (!quiet) setError(null);
-      const items = await getAgendaEvents(
-        range.start,
-        range.end,
-        dentistId || undefined,
-        siteId || undefined,
-        request.signal,
-      );
-      if (request.signal.aborted) return;
-      setEvents(items);
-      setSelected((current) => {
-        // Keep in-progress form fields and the open detail panel mounted.
-        if (!current || current.status !== "Programada") return current;
-        const fresh = items.find((item) => item.id === current.id);
-        if (fresh?.status !== "Confirmada" || fresh.confirmation_method !== "Enlace paciente") {
-          return current;
+      const args = [range.start, range.end, dentistId || undefined, siteId || undefined] as const;
+      const previous = eventsSnapshot.current;
+      if (quiet && previous?.versions && Object.keys(previous.versions).length <= 2000) {
+        try {
+          const changes = await getAgendaEventChanges(...args, previous.versions, request.signal);
+          if (request.signal.aborted) return;
+          const next = applyAgendaChanges(previous, changes);
+          if (next !== previous) {
+            eventsSnapshot.current = next;
+            setEvents(next.items);
+            setSelected((current) => refreshOpenConfirmation(current, changes.items));
+          }
+          return;
+        } catch (deltaError) {
+          // During a rolling deployment an older API may not have this route.
+          if (!(deltaError instanceof ApiError) || ![404, 405].includes(deltaError.status)) {
+            throw deltaError;
+          }
         }
-        return {
-          ...current,
-          status: fresh.status,
-          confirmation_method: fresh.confirmation_method,
-          confirmed_at: fresh.confirmed_at,
-        };
-      });
+      }
+      if (request.signal.aborted) return;
+      const next = await getAgendaEvents(...args, request.signal);
+      if (request.signal.aborted) return;
+      eventsSnapshot.current = next;
+      setEvents(next.items);
+      setSelected((current) => refreshOpenConfirmation(current, next.items));
     } catch (loadError) {
       if (request.signal.aborted || quiet) return;
       setError(
@@ -368,6 +378,7 @@ export function AgendaView() {
     return () => {
       eventsRequest.current?.abort();
       eventsRequest.current = null;
+      eventsSnapshot.current = null;
     };
   }, [loadEvents, options]);
 

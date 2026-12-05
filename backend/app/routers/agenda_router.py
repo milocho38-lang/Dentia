@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from app.core.auth_dependencies import get_request_metadata, require_any_permission, require_permission
 from app.database.session import get_db
 from app.schemas.agenda_schema import (
+    AgendaChangesRequest,
+    AgendaChangesResponse,
     AgendaEventsResponse,
     AgendaOptionsResponse,
     AppointmentClinicalContextResponse,
@@ -33,6 +35,7 @@ from app.services.agenda_service import (
     confirm_appointment,
     create_appointment,
     get_appointment_clinical_context,
+    get_event_changes,
     get_events,
     get_options,
     public_appointment_confirmation,
@@ -80,6 +83,27 @@ def agenda_events_endpoint(
             ends_at=ends_at,
             dentist_id=dentist_id,
             site_id=site_id,
+        )
+    except AgendaError as exc:
+        raise handle_agenda_error(exc)
+
+
+@router.post("/api/agenda/events/changes", response_model=AgendaChangesResponse)
+def agenda_event_changes_endpoint(
+    payload: AgendaChangesRequest,
+    response: Response,
+    session: Annotated[Session, Depends(get_db)],
+    context: Annotated[AuthContext, Depends(require_permission("appointments.view"))],
+    starts_at: datetime = Query(),
+    ends_at: datetime = Query(),
+    dentist_id: UUID | None = None,
+    site_id: UUID | None = None,
+) -> AgendaChangesResponse:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return get_event_changes(
+            session, context, starts_at=starts_at, ends_at=ends_at,
+            dentist_id=dentist_id, site_id=site_id, versions=payload.versions,
         )
     except AgendaError as exc:
         raise handle_agenda_error(exc)
